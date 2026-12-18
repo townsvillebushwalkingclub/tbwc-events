@@ -21,6 +21,26 @@ import {
 } from '../lib/download-cover-image'
 
 const SOURCES_FILE = path.join(process.cwd(), 'data', 'cover-sources.json')
+const COHOSTED_IDS_FILE = path.join(
+  process.cwd(),
+  'data',
+  'events',
+  'cohosted-event-ids.json'
+)
+
+function loadCohostedIds(): string[] {
+  try {
+    if (!fs.existsSync(COHOSTED_IDS_FILE)) return []
+    const parsed = JSON.parse(fs.readFileSync(COHOSTED_IDS_FILE, 'utf8')) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((id) => id != null)
+      .map((id) => String(id).trim())
+      .filter((id) => /^\d+$/.test(id))
+  } catch {
+    return []
+  }
+}
 
 type CoverSources = Record<string, string>  // eventId → cover photo id
 
@@ -88,6 +108,23 @@ async function fetchAllEvents(): Promise<FbEvent[]> {
     events.push(...data.data)
     url = data.paging?.next ?? null
   }
+  const seenIds = new Set(events.map((e) => e.id))
+  for (const id of loadCohostedIds()) {
+    if (seenIds.has(id)) continue
+    const res = await fetch(
+      `https://graph.facebook.com/v23.0/${id}?access_token=${TOKEN}&fields=id,cover`
+    )
+    if (!res.ok) {
+      console.warn(`  Could not fetch co-hosted event ${id}: HTTP ${res.status}`)
+      continue
+    }
+    const event = (await res.json()) as FbEvent
+    if (event?.id) {
+      events.push(event)
+      seenIds.add(event.id)
+    }
+  }
+
   return events
 }
 

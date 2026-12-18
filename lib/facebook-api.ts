@@ -242,9 +242,11 @@ async function getFacebookEvents(): Promise<TBWCEvent[]> {
       })
     )
 
-    eventsCache = formattedEvents
+    const mergedEvents = await mergeCohostedEvents(formattedEvents)
+
+    eventsCache = mergedEvents
     cacheTimestamp = now
-    return formattedEvents
+    return mergedEvents
   } catch (error) {
     console.error('Error fetching Facebook events:', error)
     if (eventsCache) {
@@ -318,8 +320,8 @@ async function fetchEventByIdFromApi(eventId: string): Promise<TBWCEvent | null>
   }
 }
 
-function getCancelledEventIds(): string[] {
-  const filePath = path.join(DATA_DIR, 'cancelled-event-ids.json')
+function readEventIdListFile(fileName: string): string[] {
+  const filePath = path.join(DATA_DIR, fileName)
   try {
     if (fs.existsSync(filePath)) {
       const content = fs.readFileSync(filePath, 'utf8')
@@ -332,9 +334,82 @@ function getCancelledEventIds(): string[] {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    console.warn('Error reading cancelled-event-ids.json:', message)
+    console.warn(`Error reading ${fileName}:`, message)
   }
   return []
+}
+
+function getCancelledEventIds(): string[] {
+  return readEventIdListFile('cancelled-event-ids.json')
+}
+
+function getCohostedEventIds(): string[] {
+  return readEventIdListFile('cohosted-event-ids.json')
+}
+
+function getCohostedEventsFromFile(): TBWCEvent[] {
+  const filePath = path.join(DATA_DIR, 'cohosted-events.json')
+  try {
+    if (!fs.existsSync(filePath)) return []
+    const content = fs.readFileSync(filePath, 'utf8')
+    const data = JSON.parse(content) as unknown
+    if (!Array.isArray(data)) return []
+    return (data as TBWCEvent[])
+      .filter((event) => event && event.id && event.name && event.start_time)
+      .map((event) => {
+        const isMultiDay = isMultiDayByTimes(event.start_time, event.end_time)
+        return applyLocalCoverToEvent({
+          ...event,
+          id: String(event.id).trim(),
+          description: event.description || '',
+          end_time: event.end_time ?? null,
+          formatted_date: event.formatted_date || formatEventDate(event.start_time),
+          formatted_time: event.formatted_time || formatEventTime(event.start_time),
+          formatted_end_time:
+            event.formatted_end_time !== undefined
+              ? event.formatted_end_time
+              : formatEventEndTime(event.end_time),
+          formatted_end_date:
+            event.formatted_end_date !== undefined
+              ? event.formatted_end_date
+              : event.end_time
+                ? formatEventDate(event.end_time)
+                : null,
+          is_multi_day: event.is_multi_day ?? isMultiDay,
+          attending_count: event.attending_count || 0,
+          interested_count: event.interested_count || 0,
+          place: event.place || null,
+          cover: event.cover || null,
+        })
+      })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn('Error reading cohosted-events.json:', message)
+    return []
+  }
+}
+
+async function mergeCohostedEvents(events: TBWCEvent[]): Promise<TBWCEvent[]> {
+  const result = [...events]
+  const existingIds = new Set(result.map((e) => e.id))
+
+  const cohostedIds = getCohostedEventIds()
+  for (const id of cohostedIds) {
+    if (existingIds.has(id)) continue
+    const fetched = await fetchEventByIdFromApi(id)
+    if (fetched) {
+      result.push(fetched)
+      existingIds.add(fetched.id)
+    }
+  }
+
+  for (const event of getCohostedEventsFromFile()) {
+    if (existingIds.has(event.id)) continue
+    result.push(event)
+    existingIds.add(event.id)
+  }
+
+  return result
 }
 
 /** Force `is_cancelled` when the ID is listed in cancelled-event-ids.json. */
@@ -634,6 +709,9 @@ export async function getEventById(eventId: string): Promise<TBWCEvent | null> {
 
     const fromFiles = findEventInMonthFiles(eventId)
     if (fromFiles) return finish(fromFiles)
+
+    const fromCohosted = getCohostedEventsFromFile().find((e) => e.id === eventId)
+    if (fromCohosted) return finish(fromCohosted)
 
     if (cancelledSet.has(eventId)) {
       const resolved = await resolveCancelledEvent(
