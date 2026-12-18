@@ -232,6 +232,15 @@ curl -X POST https://events.townsvillebushwalkingclub.com/api/cache/clear \
   -d '{"eventId":"1234567890123456"}'
 ```
 
+### Co-hosted events
+
+Meta's Graph API endpoint `GET /{page-id}/events` only returns events created directly by the club's Facebook Page. Events created by another Page with TBWC added as a co-host are not returned by that endpoint.
+
+To include co-hosted events on the calendar, API, and iCal feeds:
+
+- Add Facebook event IDs to `data/events/cohosted-event-ids.json` (fetched via `GET /{event-id}` when accessible with the Page token), or
+- Add event objects directly to `data/events/cohosted-events.json` (used when Meta restricts reading non-owned event IDs via the Graph API). Live API data always takes precedence if an event ID is returned by Facebook.
+
 ### Historical Events
 
 Past events are archived to `data/events/YYYY/MM.json` by the **Archive Previous Month** GitHub Action at **1:00 AM Brisbane** on the 1st of each month (see `.github/workflows/sync-month.yml`). Archives are committed to git and deployed to Vercel; production does not write to disk (Vercel's filesystem is read-only).
