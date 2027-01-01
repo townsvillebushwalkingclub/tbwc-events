@@ -39,7 +39,7 @@
     "@vercel/speed-insights": "^2.0.0",
     "date-fns": "^4.4.0",
     "jszip": "^3.10.2",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "postcss": "^8.5.32",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
