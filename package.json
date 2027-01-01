@@ -54,7 +54,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.4.6",
-    "tsx": "4.23.13",
+    "tsx": "4.23.16",
     "typescript": "^6.0.3"
   },
   "overrides": {
